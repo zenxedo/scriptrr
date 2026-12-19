@@ -13,7 +13,7 @@
     
     <div class="p-6 overflow-y-auto flex-1 flex flex-col gap-6">
       
-      <!-- Upload Section -->
+      <!-- Upload an existing script -->
       <div class="bg-[#121214] border border-[#23232a] p-4 rounded-md flex justify-between items-center">
         <div>
           <h3 class="text-sm font-medium text-gray-200">Upload Existing File</h3>
@@ -33,7 +33,7 @@
         <div class="flex-1 border-t border-[#23232a]"></div>
       </div>
 
-      <!-- Manual Creation Form -->
+      <!-- Create a script manually -->
       <form id="add-script-form" hx-post="/v2/api/script/create" hx-target="#script-rows" hx-on="htmx:afterRequest: document.getElementById('add-script-modal').classList.add('hidden'); document.getElementById('add-script-form').reset();" class="flex flex-col gap-4">
         <div class="flex gap-4">
           <div class="flex-1">

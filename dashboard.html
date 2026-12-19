@@ -18,7 +18,7 @@
   </head>
   <body class="bg-[#121214] min-h-screen font-sans">
     
-    <!-- Top Bar Component -->
+    <!-- Header -->
     <header class="w-full bg-[#1a1a1e] border-b border-[#23232a] flex items-center px-6 py-3">
       <div class="flex items-center flex-1"><span class="text-2xl font-bold tracking-tight text-white">Scriptrr</span></div>
       <div class="flex-1 flex justify-center">
@@ -34,9 +34,9 @@
       </div>
     </header>
 
-    <!-- Main Table Layout Panel -->
+    <!-- Script table -->
     <main class="px-6 py-6">
-      <!-- Flight-deck filter pills -->
+      <!-- Filter pills -->
       <div id="filter-pills" class="flex flex-wrap items-center gap-2 mb-4">
         <button type="button" data-filter-pill="active" class="filter-pill px-3 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider border transition">Active</button>
         <button type="button" data-filter-pill="green" class="filter-pill px-3 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider border transition">Green-light</button>
@@ -77,25 +77,24 @@
             </tr>
           </thead>
           <tbody id="script-rows" class="divide-y divide-[#23232a] flex flex-col w-full">
-            <!-- Include Row Sub-Template Structure -->
+            <!-- Script rows -->
             {% include "partials/script_rows.html" %}
           </tbody>
         </table>
       </div>
     </main>
 
-    <!-- Include Creation Modal Panel Module -->
+    <!-- Add script modal -->
     {% include "partials/add_script_modal.html" %}
 
-    <!-- Include Edit Modal Panel Module -->
+    <!-- Edit script modal -->
     {% include "partials/edit_script_modal.html" %}
-    
-    <!-- Include Schedule Modal Panel Module -->
+
+    <!-- Schedule modal -->
     {% include "partials/schedule_modal.html" %}
 
-    <!-- Link Unified Script Interaction Sheet -->
     <script src="/static/dashboard.js?v=20261107-1"></script>
-    <!-- Internal Logs & Attachments Panel -->
+    <!-- Logs and attachments -->
     <div class="px-6 pb-6">
       <div class="overflow-hidden rounded-lg border border-[#23232a] bg-[#1a1a1e] p-4">
         <div class="flex items-center justify-between mb-3">

@@ -47,8 +47,9 @@ METADATA_FIELDS = (
     "safety", "expires_at", "retired", "retired_reason",
 )
 
-# Snapshot of the schedule-relevant metadata the running APScheduler reflects.
-# Compared against the DB on a timer so external `sqlite3` edits reconcile.
+# Snapshot of schedule metadata (schedule, expires_at, retired) currently loaded
+# into APScheduler. The drift watchdog compares it against SQLite so external
+# edits get picked up.
 _active_schedule_map: dict[str, tuple] = {}
 _schedule_lock = threading.Lock()
 _drift_thread_started = False
@@ -625,7 +626,7 @@ def get_combined_data(search_query: str = "", sort_by: str = "name", order: str 
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Agent-native surface: REST JSON API (/api/v1) + built-in MCP server (/mcp)
+# REST API (/api/v1) and MCP server (/mcp)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _normalise_status(entry: dict) -> str:
@@ -813,10 +814,10 @@ CAUTIOUS_BLOCK_MESSAGE = (
 
 
 def _as_bool(value) -> bool:
-    """Lenient boolean coercion: only explicit truthy values count.
+    """Coerce truthy values leniently.
 
-    Guards against JSON clients sending "false"/"0"/"no" as strings, which
-    ``bool("false")`` would otherwise treat as True.
+    Only explicit truthy values count, so strings like "false" or "0"
+    are not treated as True.
     """
     if isinstance(value, bool):
         return value
@@ -852,7 +853,7 @@ def cautious_blocked(metadata: dict, args: str, confirm_cautious: bool) -> bool:
 
 
 def effective_args(metadata: dict, requested) -> str:
-    """Explicit args win; None *or* blank falls back to the saved default_args."""
+    """Use requested args; missing or blank args fall back to default_args."""
     if requested is None or str(requested).strip() == "":
         return str(metadata.get("default_args", "")).strip()
     return str(requested).strip()
@@ -1456,7 +1457,7 @@ async def stop_script(script: str):
         entry.update({"last_status": "stopped", "pid": None, "last_run": time.time()})
         update_script_status(script, entry)
 
-    # Primary method: Kill via direct memory reference
+    # Kill through the live process handle.
     if proc:
         try:
             if os.name == "posix" and hasattr(os, "killpg"):
@@ -1475,7 +1476,7 @@ async def stop_script(script: str):
         finally:
             _running_processes.pop(script, None)
             
-    # Fallback method: OS signals if process isn't in memory
+    # Fallback: signal the recorded PID if the process is not in memory.
     elif pid and was_running:
         try:
             import signal
@@ -1627,9 +1628,10 @@ async def inline_edit_form(script: str, index: str = "1"):
 
 @app.post("/v2/api/script/{script}/save", response_class=HTMLResponse)
 async def save_script(script: str, request: Request):
-    """Saves edits to a script: name (rename), description, tags, and content.
-    Expects form fields: name, description, tags (comma-separated), content.
-    Returns the updated table partial so the UI refreshes.
+    """Save edits to a script (name, description, tags, safety, content).
+
+    Renames the script file and its metadata/status rows if the name changed,
+    then returns the refreshed table partial.
     """
     original = safe_script_name(script)
     original_metadata = get_script_metadata(original)
@@ -1674,12 +1676,7 @@ async def save_script(script: str, request: Request):
 
     # Write content if provided
     if new_content is not None:
-        try:
-            new_path.write_text(new_content.replace('\r\n', '\n'), encoding="utf-8")
-        except Exception:
-            # If write fails and original exists, try writing original back
-            if orig_path.exists():
-                orig_path.write_text(new_content.replace('\r\n', '\n'), encoding="utf-8")
+        new_path.write_text(new_content.replace('\r\n', '\n'), encoding="utf-8")
 
     # Persist metadata fields
     set_script_metadata_field(new_name, "description", new_description)

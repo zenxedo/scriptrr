@@ -1,10 +1,8 @@
 #!/bin/sh
-# Optional start-time dependency hook for the published scriptrr image.
-#
-#   EXTRA_APT_PACKAGES  space-separated apt packages (needs root)
+# Optional packages installed at container start:
+#   EXTRA_APT_PACKAGES  space-separated apt packages (requires root)
 #   EXTRA_PIP_PACKAGES  space-separated pip packages
-#
-# Both are optional and blank by default, so a plain `docker run` stays fast.
+# Both are blank by default, so a plain `docker run` skips installs.
 set -e
 
 export DEBIAN_FRONTEND=noninteractive

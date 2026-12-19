@@ -18,7 +18,8 @@ function updateStarFilterButton() {
   button.setAttribute('aria-label', button.title);
 }
 
-function updateFilterPills() {  document.querySelectorAll('[data-filter-pill]').forEach(function(button) {
+function updateFilterPills() {
+  document.querySelectorAll('[data-filter-pill]').forEach(function(button) {
     const isOn = button.getAttribute('data-filter-pill') === activeFilter;
     FILTER_PILL_CLASSES.off.forEach(function(cls) { button.classList.toggle(cls, !isOn); });
     FILTER_PILL_CLASSES.on.forEach(function(cls) { button.classList.toggle(cls, isOn); });
@@ -36,7 +37,7 @@ function rowMatchesFilter(mainRow) {
     case 'all':
       return true;
     case 'active':
-      // The default view: everything that is a live, runnable job.
+      // Default view: non-retired, non-helper scripts.
       return !isRetired && safety !== 'helper';
     case 'green':
       return !isRetired && safety === 'green';
@@ -56,7 +57,7 @@ function rowMatchesFilter(mainRow) {
 }
 
 function applyStarFilter() {
-  // Collect one "main" row per script group; align siblings (drawer/live/log).
+  // Main row per script group; sibling rows inherit its filter result.
   const mainRows = {};
   document.querySelectorAll('tr[data-script-group]').forEach(function(row) {
     if (row.dataset.safety) mainRows[row.dataset.scriptGroup] = row;
@@ -142,7 +143,7 @@ function openScheduleModal(name, url, currentSchedule, expiresAt, isRetired) {
   }
   if (retireReason) retireReason.textContent = isRetired ? 'This nudge is already retired; saving a schedule re-arms it.' : '';
 
-  // Re-bind HTMX to the form since the target path was injected dynamically
+  // Re-process the form so HTMX picks up the new hx-post.
   if (window.htmx) htmx.process(form);
   
   document.getElementById('schedule-modal').classList.remove('hidden');
@@ -152,10 +153,7 @@ function closeScheduleModal() {
   document.getElementById('schedule-modal').classList.add('hidden');
 }
 
-/**
- * Populates and opens the Edit Script modal with the given script data.
- * @param {Object} script - The script object with properties: name, description, tags, content.
- */
+// Fill and open the Edit Script modal.
 function openEditScriptModal(script) {
   // Set modal fields
   if (script.name !== undefined) {
@@ -171,14 +169,13 @@ function openEditScriptModal(script) {
     if (safetySelect) safetySelect.value = script.safety || 'green';
   }
   if (script.tags !== undefined) {
-    // script.tags currently comes in as comma-separated string (from data-edit-script)
+    // script.tags arrives as a comma-separated string from data-edit-script.
     const tagsInput = document.getElementById('edit-tags');
     const availableContainer = document.getElementById('edit-available-tags');
     const appliedContainer = document.getElementById('edit-applied-tags');
     const newTagInput = document.getElementById('edit-new-tag');
     const addBtn = document.getElementById('edit-add-tag-btn');
 
-    // Helper to create a chip/button element
     function makeTagChip(name, cls = 'bg-blue-950/40 text-blue-400') {
       const el = document.createElement('button');
       el.type = 'button';
@@ -188,22 +185,20 @@ function openEditScriptModal(script) {
       return el;
     }
 
-    // parse incoming tags (could be string or array)
+    // Accept tags as an array or a comma-separated string.
     let applied = [];
     if (Array.isArray(script.tags)) applied = script.tags.slice();
     else if (typeof script.tags === 'string' && script.tags.trim() !== '') applied = script.tags.split(',').map(t => t.trim()).filter(Boolean);
 
-    // Build available tags list from existing tag spans on the page
+    // Collect known tags from chips already on the page.
     let available = [];
     document.querySelectorAll('[data-tag-name]').forEach(function(el){
       const name = el.getAttribute('data-tag-name');
       if (name && !available.includes(name)) available.push(name);
     });
 
-    // Merge applied tags into available list
     applied.forEach(t => { if (!available.includes(t)) available.push(t); });
 
-    // Render available and applied containers
     function renderLists() {
       availableContainer.innerHTML = '';
       appliedContainer.innerHTML = '';
@@ -213,7 +208,6 @@ function openEditScriptModal(script) {
         if (applied.includes(name)) return;
         const chip = makeTagChip(name);
         chip.addEventListener('click', function(){
-          // toggle applied
           if (!applied.includes(name)) applied.push(name);
           else applied = applied.filter(t => t !== name);
           renderLists();
@@ -236,13 +230,12 @@ function openEditScriptModal(script) {
         appliedContainer.appendChild(wrapper);
       });
 
-      // update hidden input value
+      // Keep the hidden input in sync for form submission.
       if (tagsInput) tagsInput.value = applied.join(', ');
     }
 
     renderLists();
 
-    // Add new tag handler
     if (addBtn && newTagInput) {
       addBtn.onclick = function(){
         const val = (newTagInput.value || '').trim();
@@ -256,7 +249,7 @@ function openEditScriptModal(script) {
     // expose small helper for testing
     window.__scriptrr_tags = { available, applied };
   }
-  // Set up form submission endpoint and target so HTMX or the fallback JS can submit edits
+  // Point the form at the save endpoint (works with HTMX or fallback JS).
   const form = document.getElementById('edit-script-form');
   if (form && script.name) {
     const enc = encodeURIComponent(script.name);
@@ -264,15 +257,13 @@ function openEditScriptModal(script) {
     form.setAttribute('hx-target', '#script-rows');
     form.setAttribute('hx-on', "htmx:afterRequest: document.getElementById('edit-script-modal').classList.add('hidden');");
 
-    // If HTMX is available, process the form so HTMX will pick up the newly added attributes.
-    // Otherwise, ensure our non-HTMX wiring picks up the form by calling wireDashboard on it.
+    // Re-process for HTMX, or wire the fallback submit handler.
     if (window.htmx) {
       htmx.process(form);
     } else {
-      // wireDashboard will attach the fallback submit handler for forms with hx-post
       wireDashboard(form);
     }
-    // Ensure hidden tags input is synced right before any submit (works for HTMX and fallback)
+    // Keep the hidden tags input synced right before any submit.
     form.addEventListener('submit', function(){
       try {
         const tagInput = form.querySelector('#edit-tags');
@@ -291,7 +282,6 @@ function openEditScriptModal(script) {
     const contentInput = document.getElementById('edit-content');
     if (contentInput) contentInput.value = script.content;
   }
-  // Show the modal
   const modal = document.getElementById('edit-script-modal');
   if (modal) modal.classList.remove('hidden');
 }
@@ -342,7 +332,7 @@ function refreshIcons(root) {
 }
 
 let statusPollingStarted = false;
-const liveStreams = {}; // key: script name, value: { source: EventSource, rowEl, consoleEl, stateEl }
+const liveStreams = {}; // script name -> { source, rowEl, consoleEl, stateEl }
 async function pollStatuses() {
   try {
     const response = await fetch('/v2/api/statuses?_=' + Date.now());
@@ -355,7 +345,7 @@ async function pollStatuses() {
           el.innerHTML = statuses[name];
           const newText = el.textContent.trim();
 
-          // Keep the row's data-status in sync so the "Failing" pill stays honest.
+          // Keep data-status (used by the Failing filter) in sync.
           const statusRow = el.closest('tr');
           if (statusRow) {
             const mapped = {RUNNING: 'running', PASS: 'pass', FAIL: 'fail', STOPPED: 'stopped', IDLE: 'idle'}[newText];
@@ -384,15 +374,15 @@ async function pollStatuses() {
                   wireDashboard(actionContainer);
                   refreshIcons(actionContainer);
                   if (window.htmx) htmx.process(actionContainer);
-                  // Auto-open live row and start streaming for this script
+                  // Open the live row and start streaming output.
                   const liveRowId = `live-row-${loopIndex}`;
                   const liveRow = document.getElementById(liveRowId);
                   if (liveRow && liveRow.dataset.liveClosed !== 'true') {
-                    // show the live row
+                    // Show the live row.
                     if (liveRow.classList.contains('hidden')) {
                       liveRow.classList.remove('hidden');
                     }
-                    // start stream if not already started
+                    // Start the stream if not already started.
                     const nameKey = name;
                     if (!liveStreams[nameKey]) {
                       const consoleEl = document.getElementById(`live-console-${loopIndex}`);
@@ -466,9 +456,7 @@ function wireDashboard(root) {
 
   applyStarFilter();
 
-  // Live streams are auto-managed; if rows are present we wire them for cleanup when HTMX re-renders
-  // No click handlers — streams are started/stopped by pollStatuses
-
+  // Live streams are started/stopped by pollStatuses; only close clicks are wired here.
   if (!document.body.dataset.liveCloseWired) {
     document.body.dataset.liveCloseWired = '1';
     document.body.addEventListener('click', function(evt) {
@@ -489,10 +477,10 @@ function wireDashboard(root) {
       const url = button.getAttribute('data-log-url');
       const row = document.getElementById(rowId);
       const consoleEl = document.getElementById(consoleId);
-      
-       if (!row || !consoleEl) return;
-       if (!row.classList.contains('hidden')) { row.classList.add('hidden'); return; }
-       row.classList.remove('hidden');
+
+      if (!row || !consoleEl) return;
+      if (!row.classList.contains('hidden')) { row.classList.add('hidden'); return; }
+      row.classList.remove('hidden');
       consoleEl.textContent = 'Loading log...\n';
       try {
         const res = await fetch(url);
@@ -503,7 +491,7 @@ function wireDashboard(root) {
     });
   });
 
-  // Wire viewer buttons for non-script files and logs
+  // Viewer buttons for non-script files and logs.
   scope.querySelectorAll('.view-file-btn:not([data-v3-file-wired])').forEach(function(btn){
     btn.setAttribute('data-v3-file-wired', '1');
     btn.addEventListener('click', async function(evt){
@@ -564,7 +552,6 @@ function wireDashboard(root) {
     });
   });
 
-  // Close modal handler
   const closeBtn = document.getElementById('file-viewer-close');
   if (closeBtn) {
     closeBtn.addEventListener('click', function(){
@@ -631,11 +618,6 @@ function wireDashboard(root) {
     form.dataset.v3Wired = '1';
     form.addEventListener('submit', async function(evt) {
       evt.preventDefault();
-      // Before submitting, ensure any tag picker hidden input is up-to-date
-      const tagPicker = form.querySelector('#edit-tags');
-      if (tagPicker) {
-        // already maintained by picker; nothing to do here for now
-      }
       const multipart = form.enctype === 'multipart/form-data' || form.getAttribute('hx-encoding') === 'multipart/form-data';
       const request = { method: 'POST' };
       if (multipart) {
@@ -736,7 +718,7 @@ if (searchInput && !window.htmx) {
   });
 }
 
-// Expose the edit modal opener intentionally while keeping other vars scoped
+// Expose functions referenced by inline HTML handlers.
 window.openEditScriptModal = openEditScriptModal;
 window.openScheduleModal = openScheduleModal;
 window.closeScheduleModal = closeScheduleModal;

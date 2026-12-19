@@ -13,21 +13,21 @@
     <div id="edit-script-modal-body" class="p-6 overflow-y-auto flex-1">
       <form id="edit-script-form" class="flex flex-col gap-5">
         
-        <!-- Name Field -->
+        <!-- Name -->
         <div>
           <label for="edit-name" class="block text-sm font-medium text-gray-400 mb-1">Name</label>
           <input type="text" id="edit-name" name="name" required
             class="w-full bg-[#23232a] text-sm text-white rounded-md px-4 py-2 border border-transparent focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition" />
         </div>
 
-        <!-- Description Field -->
+        <!-- Description -->
         <div>
           <label for="edit-description" class="block text-sm font-medium text-gray-400 mb-1">Description</label>
           <input type="text" id="edit-description" name="description"
             class="w-full bg-[#23232a] text-sm text-white rounded-md px-4 py-2 border border-transparent focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition" />
         </div>
 
-        <!-- Safety Tier Field -->
+        <!-- Safety tier -->
         <div>
           <label for="edit-safety" class="block text-sm font-medium text-gray-400 mb-1">Safety Tier</label>
           <select id="edit-safety" name="safety"
@@ -39,7 +39,7 @@
           <p class="text-[11px] text-gray-500 mt-1">Agents may run <strong>green</strong> scripts freely; <strong>cautious</strong> ones need explicit human approval.</p>
         </div>
 
-        <!-- Tags Field -->
+        <!-- Tags -->
         <div>
           <label class="block text-sm font-medium text-gray-400 mb-1">Tags</label>
           <div id="edit-tags-picker" class="w-full bg-[#23232a] text-sm text-white rounded-md px-3 py-2 border border-transparent focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition">
@@ -49,19 +49,19 @@
               <input type="text" id="edit-new-tag" placeholder="Add new tag" class="flex-1 bg-transparent text-sm text-white px-2 py-1 border border-[#2a2a32] rounded" />
               <button type="button" id="edit-add-tag-btn" class="px-3 py-1 bg-blue-600 text-white rounded text-sm">Add</button>
             </div>
-            <!-- Hidden input to preserve form submission format (comma-separated) -->
+            <!-- Comma-separated tags submitted with the form -->
             <input type="hidden" id="edit-tags" name="tags" />
           </div>
         </div>
 
-        <!-- Script Content Field -->
+        <!-- Script content -->
         <div class="flex-1 flex flex-col">
           <label for="edit-content" class="block text-sm font-medium text-gray-400 mb-1">Script Content</label>
           <textarea id="edit-content" name="content" rows="12" required
             class="w-full bg-[#23232a] text-sm text-white font-mono rounded-md px-4 py-2 border border-transparent focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition resize-y"></textarea>
         </div>
 
-        <!-- Action Buttons -->
+        <!-- Actions -->
         <div class="flex justify-end gap-3 pt-4 border-t border-[#23232a]">
           <button type="button" onclick="document.getElementById('edit-script-modal').classList.add('hidden')" class="px-4 py-2 rounded-md text-sm border border-[#2a2a32] bg-[#16161a] text-gray-300 hover:text-white hover:bg-[#23232a] transition">
             Cancel

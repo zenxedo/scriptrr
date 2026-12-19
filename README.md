@@ -1,61 +1,89 @@
 # scriptrr
 
-**Agents write the scripts. Scriptrr runs, remembers, and retires them. You stay in control.**
-
-One lightweight container over plain `.py` / `.sh` files on disk, with two faces:
-
-- a dark-mode **Human Flight Deck** (`/v2/dashboard`) — what exists, what's scheduled,
-  what's failing, what's safe to run, and what has closed itself out; and
-- an **agent-native surface** — a JSON REST API (`/api/v1`) and a built-in
-  **MCP server** (`/mcp`) with first-class safety guardrails.
-
-Nothing is required. Drop a script in and it is listed, readable, runnable on
-demand. Add a schedule when you want one. Give it a lifecycle when it is a
-standing intention.
+scriptrr is a small single-container app for running plain `.py` and `.sh` scripts from
+a directory on disk. It adds a web dashboard, cron scheduling, run status and logs, and
+per-script metadata (description, tags, arguments, safety tier, expiry/retirement).
+Scripts stay ordinary files and can still be run outside scriptrr.
 
 ![scriptrr dashboard](docs/img/dashboard.png)
 
-Every recurring job follows one loop: **declare why → run → observe → notify →
-act → close**. Scriptrr holds the whole loop as one contained object — so you can
-see what a job is *for*, when it *runs*, whether it's *alive*, what it *last
-said*, whether an *agent may run it autonomously*, and when it *ends*.
+## Surfaces
 
-## Why
+- **Dashboard** at `/v2/dashboard` (`/` redirects there): list, search, run, stop,
+  edit, create/upload, and schedule scripts; view live output, per-script logs, recent
+  logs, and non-script files in the scripts directory.
+- **Agent interface**: a JSON REST API under `/api/v1` and an MCP server at `/mcp`.
+  Both expose the same scripts and metadata and enforce the safety tiers below.
 
-- **Everything is opt-in.** A script with no schedule, no state, no alerts is not
-  incomplete. It is a first-class citizen.
-- **Your scripts stay yours.** Plain files, self-contained, runnable outside
-  scriptrr. It holds intent — never a cage.
-- **One loop, done well.** No executors, no orchestration. The job owns its
-  lifecycle.
-- **Contained and human-legible** is the product. If a feature doesn't serve the
-  loop, it doesn't belong.
+## What it does
 
-## Features
+- Lists every `.py` / `.sh` file in `/app/scripts`.
+- Runs scripts on demand or on a cron schedule. A background check refreshes
+  APScheduler from SQLite every 15 seconds, and `GET /api/v1/scripts` also checks for
+  drift, so edits made directly in SQLite take effect without a restart.
+- Streams live output while a run is in progress, keeps a per-script log at
+  `logs/<script>.log`, and moves the previous log to `logs/archive/` before each run.
+- Records the last run's status, exit code, duration, and trigger (`schedule`,
+  `manual`, or `agent`); the UI shows trigger and duration under *Last Run*.
+- Per-script metadata: description, tags, default arguments, starred flag, safety tier,
+  optional expiry date, retirement state, and retirement reason.
+- Edit in place (including rename), arguments with saved defaults, descriptions, tags,
+  starring, search, upload, and create-from-dashboard.
+- Dashboard filter pills: Active, Green-light, Cautious, Scheduled, Failing,
+  Nudges/Retired, Helpers, and All. The default Active view hides helpers and retired
+  scripts; a star button filters to starred scripts.
 
-- **List & run** any `.py` / `.sh` script from a clean web dashboard.
-- **Live output** while a run is in progress, plus a per-run **log** view.
-- **Cron scheduling** per script, with a human-readable next-run time — and a
-  scheduler that **auto-reconciles**: edits made straight to SQLite (by an agent,
-  a script, or `sqlite3` on the host) are picked up within seconds, no restart.
-- **Safety tiers** carried in the app, not in prose:
+## Safety tiers
 
-  | Tier | Meaning | Agent behaviour |
-  |---|---|---|
-  | `green` | read-only, tag-only, or dry-run by default | run freely |
-  | `cautious` | mutates / moves / deletes real data | must pass `confirm_cautious=true` after human approval, or use `--dry-run` |
-  | `helper` | library / utility (alert shim, patch script) | listed, but not a standalone job |
+Each script has a `safety` field:
 
-  A `cautious` script is refused with `409 Conflict` unless explicitly confirmed.
-- **Flight-deck filter pills** — Active · Green-light · Cautious · Scheduled ·
-  Failing · Nudges/Retired · Helpers · All. Helpers and retired nudges are hidden
-  from the default view so the table stays focused on live jobs.
-- **Run provenance** — every run records `last_trigger` (`schedule` / `manual` /
-  `agent`) and `last_duration`, shown under *Last Run*.
-- **Standing intentions that retire themselves** — an optional `expires_at` date
-  plus the exit-code `42` convention (see below).
-- **Edit in place**, **arguments** with saved defaults, **descriptions, tags,
-  starring, search**, **upload/create**.
+| Tier | Meaning | Agent behaviour |
+|---|---|---|
+| `green` | read-only, tag-only, or dry-run by default | run freely |
+| `cautious` | mutates, moves, or deletes real data | ask the human, then pass `confirm_cautious=true`, or use `--dry-run` |
+| `helper` | library or utility (alert shim, patch script) | listed, but not a standalone job |
+
+On `POST /api/v1/scripts/{script}/run` and through MCP, a `cautious` script is refused
+with a `cautious_script` error unless the request passes `confirm_cautious=true` or the
+effective arguments include a real `--dry-run` flag (`--dry-run=false` does not count).
+The API returns HTTP `409`; MCP returns an error tool result. The dashboard Run button
+does not enforce the cautious check.
+
+## Retiring scripts
+
+A scheduled script can retire itself (useful for temporary "nudge" jobs that should
+stop once their condition is met). Three ways:
+
+1. **Expiry date** — set `expires_at` (`YYYY-MM-DD`) on the schedule. Once the date has
+   passed, scriptrr clears the schedule, sets `retired`, and records `expired <date>` as
+   the reason. This only applies while a schedule is set.
+2. **Exit code `42`** — the script exits with `SystemExit(42)` (or exit status 42). The
+   run is recorded as a success, the schedule is cleared, and `retired_reason` becomes
+   `self-retired (exit 42)`:
+
+   ```python
+   if condition_met:
+       notify(title, message)
+       raise SystemExit(42)   # run succeeds, then scriptrr unschedules and retires it
+   ```
+
+3. **Explicit retire** — `POST /api/v1/scripts/{script}/retire` (or the MCP tool
+   `scriptrr_retire_script`) with a `reason`, or the *Retire This Nudge Now* button in
+   the schedule dialog.
+
+Retired scripts stay visible under the **Nudges / Retired** pill (with the reason on
+hover). Setting a new schedule re-arms a retired script unless `retired` is explicitly
+set to true in the same API/MCP request.
+
+### Run environment
+
+Every child process receives:
+
+| Variable | Value |
+|---|---|
+| `SCRIPTRR_API` | base URL of the runner (default `http://127.0.0.1:8000`) |
+| `SCRIPTRR_SCRIPT` | the script filename |
+| `SCRIPTRR_TRIGGER` | `schedule`, `manual`, or `agent` |
 
 ## Quick start
 
@@ -67,7 +95,7 @@ docker run -d \
   zenxedo/scriptrr:latest
 ```
 
-Open <http://localhost:8000/>. Anything mounted at `/app/scripts` shows up in the
+Open <http://localhost:8000/>. Anything mounted at `/app/scripts` appears in the
 dashboard. To keep metadata and logs across container rebuilds, mount those too:
 
 ```sh
@@ -76,8 +104,8 @@ dashboard. To keep metadata and logs across container rebuilds, mount those too:
   -v "$PWD/data/logs:/app/logs" \
 ```
 
-> **Running as non-root.** The image runs as uid `1000`, so the host files you
-> mount must be writable by that user — e.g. `chown -R 1000:1000 ./data`.
+> **Running as non-root.** The image runs as uid `1000`, so mounted host files must be
+> writable by that user — e.g. `chown -R 1000:1000 ./data`.
 
 ### Image tags
 
@@ -104,13 +132,12 @@ services:
     restart: unless-stopped
 ```
 
-## Agent-native surface
+## Agent interface
 
 ### MCP server (`POST /mcp`)
 
-A zero-dependency MCP **Streamable HTTP** endpoint built into the app — point
-`lazy-mcp`, OpenCode, Claude Code, or any MCP client at
-`http://<host>:8000/mcp`:
+scriptrr includes an MCP Streamable HTTP endpoint (JSON-RPC 2.0, no extra dependencies).
+Point any MCP client at `http://<host>:8000/mcp`:
 
 ```json
 { "name": "scriptrr", "type": "remote", "url": "http://scriptrr:8000/mcp" }
@@ -124,8 +151,8 @@ Tools: `scriptrr_list_scripts`, `scriptrr_get_script`, `scriptrr_run_script`,
 | Method & path | Purpose |
 |---|---|
 | `GET /api/v1/scripts` | list with `safety`, `tag`, `status`, `scheduled`, `include_retired`, `q` filters |
-| `GET /api/v1/scripts/{script}` | one script + `log_tail`, optional `content` |
-| `POST /api/v1/scripts` / `PUT /api/v1/scripts/{script}` | create or replace (content + metadata) |
+| `GET /api/v1/scripts/{script}` | one script + `log_tail`; `include_content=true` adds source, `log_lines` sets tail size (default 100) |
+| `POST /api/v1/scripts` / `PUT /api/v1/scripts/{script}` | create or update (content + metadata) |
 | `PATCH /api/v1/scripts/{script}` | partial metadata/content update, scheduler re-synced immediately |
 | `POST /api/v1/scripts/{script}/run` | run with `{"args","wait","timeout","confirm_cautious","trigger"}` |
 | `POST /api/v1/scripts/{script}/stop` | stop a run |
@@ -138,50 +165,15 @@ Example — an agent checking what it may run on its own:
 curl -s 'http://scriptrr:8000/api/v1/scripts?safety=green&scheduled=true' | jq '.[].name'
 ```
 
-Set `SCRIPTRR_API_TOKEN` to require a `Bearer` token on the agent surface
-(`/api/v1`, `/mcp`); it is off by default because the app is a trusted-LAN tool.
-The browser UI (`/v2/*`) is not behind that token — protect it with your reverse
-proxy.
-
-## Standing intentions that close themselves out
-
-A *nudge* is a standing intention: *"I already decided to act when X happens;
-ping me when X happens, then stop."* In scriptrr v0.2 the job declares its own
-end, and scriptrr enforces it:
-
-1. **Expiry date** — set `expires_at` (`YYYY-MM-DD`) on the schedule. Once the
-   date passes, scriptrr clears the cron entry, marks the script `retired`, and
-   records `expired <date>` as the reason.
-2. **Exit code `42`** — the zero-boilerplate self-retire convention:
-
-   ```python
-   if condition_met:
-       notify(title, message)
-       raise SystemExit(42)   # alert once, then retire: scriptrr unschedules it
-   ```
-
-   The run is recorded as a success, the schedule is cleared, and
-   `retired_reason` becomes `self-retired (exit 42)`.
-3. **Explicit API** — `POST /api/v1/scripts/{script}/retire` (or the tool
-   `scriptrr_retire_script`) with a human-readable `reason`.
-
-Retired rows stay visible under the **Nudges / Retired** pill (with the reason on
-hover) so the audit trail survives the retirement.
-
-### Run environment
-
-Every child process receives:
-
-| Variable | Value |
-|---|---|
-| `SCRIPTRR_API` | base URL of the runner (default `http://127.0.0.1:8000`) |
-| `SCRIPTRR_SCRIPT` | the script filename |
-| `SCRIPTRR_TRIGGER` | `schedule`, `manual`, or `agent` |
+Set `SCRIPTRR_API_TOKEN` to require a Bearer token (`Authorization: Bearer <token>`, or
+the `token` query parameter) on `/api/v1` and `/mcp`. It is off by default because the
+app is intended for a trusted LAN. The browser dashboard (`/v2/*`) is not behind that
+token; protect it with your reverse proxy.
 
 ## Script dependencies
 
-The published image ships only the app. Scripts can get dependencies three ways
-(or bake them all in at once).
+The published image ships only the app. Scripts can get dependencies three ways (or
+bake them in at once):
 
 ### PEP 723 inline dependencies (recommended — `uv` is bundled)
 
@@ -195,19 +187,19 @@ The published image ships only the app. Scripts can get dependencies three ways
 import requests
 ```
 
-Scriptrr detects the header and launches it with `uv run --script`; scripts
-without it run with plain `python3 -u`.
+scriptrr detects the header in the first 4 KB and runs the script with
+`uv run --script`; scripts without it run with plain `python3 -u`.
 
-### Install at start with env vars (built in)
+### Install at start with env vars
 
-The image entrypoint honours two space-separated env vars — no `command:`
-override needed:
+The image entrypoint honors two space-separated env vars, so no `command:` override is
+needed:
 
 ```yaml
 services:
   scriptrr:
     image: zenxedo/scriptrr:latest
-    user: "0:0"                # only needed for apt packages / root-owned secrets
+    user: "0:0"                # needed for apt packages / root-owned secrets
     environment:
       EXTRA_APT_PACKAGES: "jq"
       EXTRA_PIP_PACKAGES: "requests"
@@ -228,27 +220,28 @@ USER scriptrr
 
 ## How scripts run
 
-- `.py` files run with `python3 -u` (or `uv run --script` for PEP 723);
+- `.py` files run with `python3 -u` (or `uv run --script` with a PEP 723 header);
   `.sh` files run with `bash`.
-- A run's stdout/stderr is written to `logs/<script>.log`; the previous log is
-  archived first.
-- Scheduled runs use each script's saved **default arguments**.
-- Scripts are self-contained: they carry their own config and run the same under
-  scriptrr, cron, or an interactive shell.
+- Arguments are split shell-style and appended to the command. If no arguments are
+  given, the script's saved `default_args` are used; scheduled runs use `default_args`.
+- stdout and stderr go to `logs/<script>.log`; the previous log is moved to
+  `logs/archive/<script>_<timestamp>.log` first.
+- Only one run per script at a time; a second run request returns `409 Conflict`.
 
 ## Security
 
-**scriptrr ships with no authentication by default.** Anyone who can reach the
-port can add, edit, run, and delete scripts — and execute arbitrary code on the
-host with the container's permissions. Treat it as a trusted-LAN tool:
+**scriptrr has no authentication by default.** Anyone who can reach the port can add,
+edit, run, and delete scripts — and execute arbitrary code with the container's
+permissions. Treat it as a trusted-LAN tool:
 
 - Do **not** expose it directly to the internet.
-- Put it behind a reverse proxy that provides auth (Authelia, oauth2-proxy,
-  basic auth), or reach it over a VPN / Tailscale.
-- Mount only the paths your scripts actually need. Mounting the Docker socket or
-  a broad host path widens the blast radius.
-- Safety tiers are a guardrail against *accidental* agent runs, not a security
-  boundary. Set `SCRIPTRR_API_TOKEN` if the port is shared.
+- Put it behind a reverse proxy that provides auth (Authelia, oauth2-proxy, basic auth),
+  or reach it over a VPN / Tailscale.
+- Mount only the paths your scripts actually need. Mounting the Docker socket or a broad
+  host path widens the blast radius.
+- Safety tiers are a guardrail against accidental agent runs, not a security boundary.
+- Set `SCRIPTRR_API_TOKEN` if the port is shared (covers `/api/v1` and `/mcp`, not the
+  dashboard).
 
 ## License
 

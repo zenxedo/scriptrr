@@ -18,7 +18,7 @@
         {% endif %}
       </div>
 
-      {# Live button removed — live rows will auto-open when script is running. #}
+      {# No live button; live output opens automatically while a script is running. #}
       
       <button type="button" data-log-button data-log-row="log-row-{{ loop.index }}" data-log-console="log-console-{{ loop.index }}" data-log-url="/view_log/{{ script.url }}.log" class="bg-violet-600/10 text-violet-400 border border-violet-500/20 hover:bg-violet-600/30 px-2 py-1 rounded text-sm font-medium flex items-center gap-1.5 transition">
         <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Log
